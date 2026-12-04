@@ -2404,13 +2404,11 @@ export interface Config {
 /** Web server listen, TLS, and response-compression config. */
 export interface Config {
   /**
-   * Listen address: a concrete IPv4 or IPv6 literal of one local interface,
-   * for example the container's own Pod address from `hostname -i`. A loopback
-   * literal (any address in 127/8, `::1`, or a mapped form of either) keeps the
-   * server on this machine; any other literal serves the network that address
-   * belongs to, over plain HTTP unless `tls` is set. The unspecified address —
-   * IPv4 any, IPv6 any, and the IPv4-mapped forms of IPv4 any — is rejected at
-   * load: it would expose the port on every interface at once.
+   * 监听地址：一个具体的 IPv4 或 IPv6 字面量。回环字面量（127/8 中的任意地址、
+   * `::1`，或两者的映射形式）让服务器只在本机提供服务；其他字面量服务该地址
+   * 所属的网络。未指定地址——IPv4 任意地址、IPv6 任意地址，以及 IPv4 任意地址
+   * 的 IPv4 映射形式——绑定该地址族的每个网络接口；除非设置 `tls`，否则使用
+   * 明文 HTTP。
    */
   host: string
   /** Listen port; zero requests an OS-assigned port. */

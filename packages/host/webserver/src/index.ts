@@ -170,13 +170,11 @@ export interface TlsConfig {
 /** Web server listen, TLS, and response-compression config. */
 export interface Config {
   /**
-   * Listen address: a concrete IPv4 or IPv6 literal of one local interface,
-   * for example the container's own Pod address from `hostname -i`. A loopback
-   * literal (any address in 127/8, `::1`, or a mapped form of either) keeps the
-   * server on this machine; any other literal serves the network that address
-   * belongs to, over plain HTTP unless `tls` is set. The unspecified address —
-   * IPv4 any, IPv6 any, and the IPv4-mapped forms of IPv4 any — is rejected at
-   * load: it would expose the port on every interface at once.
+   * 监听地址：一个具体的 IPv4 或 IPv6 字面量。回环字面量（127/8 中的任意地址、
+   * `::1`，或两者的映射形式）让服务器只在本机提供服务；其他字面量服务该地址
+   * 所属的网络。未指定地址——IPv4 任意地址、IPv6 任意地址，以及 IPv4 任意地址
+   * 的 IPv4 映射形式——绑定该地址族的每个网络接口；除非设置 `tls`，否则使用
+   * 明文 HTTP。
    */
   host: string
   /** Listen port; zero requests an OS-assigned port. */
@@ -294,17 +292,18 @@ export function normalizeBindAddress(host: string): string {
 }
 
 /**
- * The URL host form of a bind address. Loopback addresses use their canonical
- * text, so browsers treat them as local, trustworthy origins: a mapped literal
- * such as `::ffff:127.0.0.1` reads as `127.0.0.1`, and `::0.0.0.1` reads as
- * `::1`. A redundant loopback zone is dropped; other addresses keep their text,
- * and IPv6 text is bracketed.
- * @param host - concrete IPv4 or IPv6 bind literal.
- * @returns the URL host, or `undefined` when a non-loopback interface zone id makes the address inexpressible in a URL.
+ * 绑定地址的 URL host 形式。回环地址使用其规范文本，使浏览器将其视为本地、
+ * 可信来源：`::ffff:127.0.0.1` 这样的映射字面量读作 `127.0.0.1`，`::0.0.0.1`
+ * 读作 `::1`。通配地址绑定每个接口，但没有客户端会拨打通配地址，因此它读作
+ * 其地址族的回环地址。多余的 loopback zone 会被丢弃；其他地址保留其文本，
+ * IPv6 文本会加上方括号。
+ * @param host - 具体的 IPv4 或 IPv6 绑定字面量。
+ * @returns URL host；当非 loopback 接口的 zone id 使地址无法在 URL 中表达时返回 `undefined`。
  */
 export function bindUrlHost(host: string): string | undefined {
   const zoneAt = host.indexOf('%')
   const bare = zoneAt === -1 ? host : host.slice(0, zoneAt)
+  if (isWildcardHost(bare)) return isIP(normalizeBindAddress(bare)) === 6 ? '[::1]' : '127.0.0.1'
   if (!isLoopbackHost(bare) && zoneAt !== -1) return undefined
   const text = isLoopbackHost(bare) ? normalizeBindAddress(bare) : host
   return isIP(text) === 6 ? `[${text}]` : text
@@ -432,11 +431,7 @@ async function writeResponse(res: ServerResponse, response: Response, head: bool
 export class WebServer extends Service {
   static Config: z<Config> = z.object({
     host: z.transform(z.string(), (value) => {
-      const parsed = parseIpLiteral(value)
-      if (parsed === undefined) throw notLiteralError(value)
-      if (isWildcardAddress(parsed)) {
-        throw new Error(`webserver: host ${JSON.stringify(value)} is an unspecified (wildcard) address, which is not supported: binding every interface would expose remote code execution to the network; bind one concrete IPv4 or IPv6 address of a local interface instead`)
-      }
+      if (parseIpLiteral(value) === undefined) throw notLiteralError(value)
       return value
     }).required(),
     port: z.natural().max(65535).required(),

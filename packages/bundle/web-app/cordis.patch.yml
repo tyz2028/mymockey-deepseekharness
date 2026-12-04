@@ -187,12 +187,12 @@
 
     # ── layer 2: transport/service ──────────────────────────────────────────────
 
-    # Plain route-registration carrier; host and port come from the app's
-    # webStartup provider, with these deployment fallbacks. The dist is served
-    # by the web-runtime row below through the fallback seat. Routing and
-    # browser-facing asset paths do not depend on the advertised URL, which the
-    # web-runtime row owns; Connection reads trust authorities from webStartup.
-    # This row rejects wildcard binds.
+    # 普通的路由注册载体；host 与 port 来自应用的 webStartup 提供方，
+    # 这些部署回退值用于缺省情形。dist 由下方 web-runtime 行通过 fallback
+    # seat 提供。路由与浏览器可见的资源路径不依赖公告的 URL（该 URL 由
+    # web-runtime 行拥有）；Connection 从 webStartup 读取信任 authority。
+    # host 接受具体字面量，或接受绑定该地址族每个接口的未指定地址；
+    # 默认仍为 loopback。
     - id: webserver
       name: '@deepseek-ai/dsh-host-webserver'
       inject: [webStartup]

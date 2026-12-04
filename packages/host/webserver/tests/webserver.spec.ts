@@ -1,11 +1,9 @@
 /**
- * REAL-composition coverage: a test-only cordis.yml booted through the
- * vendored Loader mounts the webserver row, and every assertion observes the
- * user-visible HTTP surface of the running server (routing precedence, index
- * taps, fallback-seat semantics, per-request error containment, the TLS
- * listener and its teardown). The bind-address schema and both address
- * predicates are asserted directly, before any server binds; one wildcard load
- * denial goes through the real Loader.
+ * REAL 组合覆盖：通过 vendored Loader 启动测试专用的 cordis.yml 并挂载
+ * webserver 行；每条断言都观察运行中服务器对用户可见的 HTTP 表面（路由优先级、
+ * index tap、fallback seat 语义、按请求的错误隔离、TLS 监听器及其拆除）。
+ * 绑定地址 schema 与两个地址判定函数在任何服务器绑定前直接断言；一个通配
+ * 绑定走真实的 Loader。
  */
 
 import { generateKeyPairSync } from 'node:crypto'
@@ -23,7 +21,7 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import HttpServer, {
-  bindUrlHost, isLoopbackHost, normalizeBindAddress, renderIndexInjections, type TlsConfig, type WebResource, type WebRoute,
+  bindUrlHost, isLoopbackHost, isWildcardHost, normalizeBindAddress, renderIndexInjections, type TlsConfig, type WebResource, type WebRoute,
   type WebAuthRequest,
 } from '../src/index.ts'
 import { materializeTlsFixture, type TlsFixture } from './tls-fixture.ts'
@@ -527,18 +525,17 @@ describe('real Loader composition', () => {
     }
   })
 
-  it('rejects every wildcard spelling by address value, not by text', () => {
-    // Every spelling node:net accepts that parses to the unspecified address:
-    // IPv4 any, IPv6 any in long and short forms, IPv4-compatible, and the
-    // IPv4-mapped forms of IPv4 any, with or without a zone.
+  it('accepts every wildcard spelling by address value, not by text', () => {
+    // node:net 接受的、解析为未指定地址的每种拼写：IPv4 任意地址、
+    // 长/短形式的 IPv6 任意地址、IPv4-compatible，以及 IPv4 任意地址的
+    // IPv4 映射形式，可带或不带 zone。
     for (const host of [
       '0.0.0.0', '::', '::0', '0000::', '0::', '0:0:0:0:0:0:0:0', '::0.0.0.0', '::0.0.0.0%lo', '::%lo',
       '::ffff:0.0.0.0', '::ffff:0:0', '::ffff:0000:0000', '0:0:0:0:0:ffff:0:0',
       '0:0:0:0:0:ffff:0.0.0.0', '::ffff:0.0.0.0%eth0',
     ]) {
-      expect(() => HttpServer.Config({ host, port: 0 })).toThrow(
-        /is an unspecified \(wildcard\) address, which is not supported/,
-      )
+      expect(HttpServer.Config({ host, port: 0 }).host).toBe(host)
+      expect(isWildcardHost(host)).toBe(true)
     }
     for (const host of ['localhost', 'example.com', '*', '[::]', '[fd00::1]', '10.1.2.3/8']) {
       expect(() => HttpServer.Config({ host, port: 0 }))
@@ -546,21 +543,21 @@ describe('real Loader composition', () => {
     }
   })
 
-  it('denies the IPv4-mapped wildcard through the real plugin load, not only the predicate', async () => {
-    // The Loader is nontransactional: a rejected config leaves a FAILED fiber
-    // whose await carries the schema error rather than rejecting loader.await().
-    const denied = await loadComposition(0, false, '::ffff:0.0.0.0')
-    const fiber = webserverFiber(denied)
-    expect(fiber?.state).toBe(FiberState.FAILED)
-    await expect(fiber?.await()).rejects.toThrow(/is an unspecified \(wildcard\) address/)
+  it('binds the unspecified address through the real plugin load', async () => {
+    const loaded = await loadComposition(0, false, '0.0.0.0')
+    expect(webserverFiber(loaded)?.state).toBe(FiberState.ACTIVE)
+    expect(loaded.webServer.host).toBe('0.0.0.0')
+    const port = boundPort(loaded.webServer.port)
+    expect(port).toBeGreaterThan(0)
+    expect(loaded.webServer.getOrigin()).toBe(`http://127.0.0.1:${String(port)}`)
   })
 
   it('classifies loopback bind addresses from the parsed value, including mapped and zone forms', () => {
     for (const host of ['127.0.0.1', '127.8.9.10', '127.5.5.5', '::1', '0:0:0:0:0:0:0:1', '::ffff:127.0.0.1', '::ffff:7f00:1', '::1%lo', '::0.0.0.1', '::0.0.0.1%lo']) {
       expect(isLoopbackHost(host)).toBe(true)
     }
-    // A dotted-quad tail is the address's own low 32 bits, never an IPv4 tail:
-    // ::127.0.0.1 is the unrelated IPv6 address ::7f00:1, not IPv4 loopback.
+    // 点分四段尾部是该地址自身的低 32 位，而不是 IPv4 尾部：
+    // ::127.0.0.1 是无关的 IPv6 地址 ::7f00:1，不是 IPv4 回环。
     for (const host of ['10.1.2.3', '::ffff:10.1.2.3', 'fd00::1', 'fe80::1%lo', '::2', 'localhost', '::127.0.0.1', '::127.0.0.1%lo', '::0.0.0.2']) {
       expect(isLoopbackHost(host)).toBe(false)
     }
@@ -573,7 +570,7 @@ describe('real Loader composition', () => {
       ['::127.0.0.1', '::7f00:1'],
       ['::1', '::1'],
       ['10.1.2.3', '10.1.2.3'],
-      // Genuinely IPv4-mapped literals keep their IPv4 form for a browser URL.
+      // 真正的 IPv4 映射字面量为浏览器 URL 保留其 IPv4 形式。
       ['::ffff:127.0.0.1', '127.0.0.1'],
       ['::ffff:7f00:1', '127.0.0.1'],
       ['::ffff:10.1.2.3', '10.1.2.3'],
@@ -590,7 +587,12 @@ describe('real Loader composition', () => {
       ['::0.0.0.1%lo', '[::1]'],
       ['10.1.2.3', '10.1.2.3'],
       ['fd00::1', '[fd00::1]'],
-      // A zone selects an interface and no URL can carry it; only a loopback zone is redundant.
+      // 通配地址绑定每个接口；本地客户端改为拨号回环地址。
+      ['0.0.0.0', '127.0.0.1'],
+      ['::', '[::1]'],
+      ['::ffff:0.0.0.0', '127.0.0.1'],
+      ['::%lo', '[::1]'],
+      // zone 选择接口，而 URL 无法携带它；只有回环 zone 是多余的。
       ['fe80::1%eth0', undefined],
       ['::127.0.0.1%lo', undefined],
     ]
